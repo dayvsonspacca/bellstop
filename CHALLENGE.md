@@ -20,6 +20,23 @@ Universities and certification bodies use Bellstop to run exams online. An instr
   - final answers and scores: kept 3 years, ≈ 150 GB;
   - history of every save: kept 90 days, ≈ 75 GB.
 
+## Benchmark tiers
+
+The Scale section describes production. The non-functional requirements and acceptance scenarios can be run at three tiers, so the system can be benchmarked at smaller numbers before it is run at full scale. Every tier uses the same targets: the latency limits, deadline precision, durability, fairness under failure, integrity and retention rules don't change. Only the load, the dataset and how failures are injected change. A tier is passed when every NFR and scenario holds at that tier's numbers. A reported result names the tier it ran at.
+
+| | Tier 1 — Dev | Tier 2 — Bench | Tier 3 — Full scale |
+| --- | --- | --- | --- |
+| **Largest exam** | 3,000 students | 20,000 students | 60,000 students |
+| **First wave**: students who start in the first 2 seconds (the rest of the exam starts within 10 seconds) | 1,500 | 10,000 | 30,000 |
+| **Submissions in the last 30 seconds** | 2,000 | 13,000 | 40,000 |
+| **Students in progress at once** | 5,000 | 50,000 | 150,000 |
+| **Save load** (one save per student every 30 seconds) | about 170/s | about 1,700/s | 5,000/s |
+| **Load run** | 15 minutes; power cut at minute 5 | 2 hours; power cut at minute 40 | 2 hours; power cut at minute 40 |
+| **Dataset loaded** | 10,000 questions, 10,000 past attempts (under 1 GB) | 500,000 questions (≈ 12 GB with images), 3 million past attempts with answers and scores (≈ 15 GB), 90 days of save history (≈ 7.5 GB); ≈ 35 GB in total | The Scale numbers (≈ 350 GB) |
+| **Power cut** | Kill every process of the system at once | Hard reset of the virtual machine(s) the system runs in, without a clean shutdown | Cut the power to every machine the system runs on |
+
+Tier 1 checks behavior, not durability: killing processes leaves the operating system's buffers intact, so NFR4 and S4 are only proven at Tier 2 or 3.
+
 ## Functional requirements
 
 **FR1 — Build an exam.** Instructors keep a question bank with four question types:
@@ -58,11 +75,11 @@ An exam can be edited until its start window opens. After that, its content is l
 
 ## Non-functional requirements
 
-**NFR1 — Start surge.** In the largest exam, 30,000 students start in the first 2 seconds and the rest of the 60,000 within 10 seconds. All of them start successfully. The time from the start request to receiving the first question has p50 ≤ 200 ms and p99 ≤ 1 s.
+**NFR1 — Start surge.** In the tier's largest exam (see Benchmark tiers; 60,000 students at Tier 3), the tier's first wave starts in the first 2 seconds and the rest within 10 seconds. All of them start successfully. The time from the start request to receiving the first question has p50 ≤ 200 ms and p99 ≤ 1 s.
 
-**NFR2 — Save latency.** Saves (FR4) have p99 ≤ 150 ms. This is measured at 5,000 saves/s sustained for 2 hours, with 150,000 students in progress.
+**NFR2 — Save latency.** Saves (FR4) have p99 ≤ 150 ms. This is measured at the tier's save load, sustained for the tier's load run, with the tier's students in progress (Tier 3: 5,000 saves/s for 2 hours with 150,000 students).
 
-**NFR3 — Deadline precision.** These hold even while 40,000 students submit in the last 30 seconds:
+**NFR3 — Deadline precision.** These hold even while the tier's last-30-second submissions arrive (40,000 at Tier 3):
 - A save or submission that reaches the system at least 1 second before the student's deadline is accepted.
 - One that reaches it 1 second or more after the deadline is rejected.
 - Attempts not submitted show as auto-submitted within 5 seconds after their deadline.
@@ -71,7 +88,7 @@ An exam can be edited until its start window opens. After that, its content is l
 
 **NFR5 — Availability and fairness under failure.** During scheduled exams, at least 99.95% of saves and submissions succeed. Killing any single process makes no save or submission fail for more than 10 seconds. If the system can't accept saves for more than 30 seconds, every attempt in progress during that time has its deadline extended. The extension is at least the length of the outage and at most the outage plus 1 minute.
 
-**NFR6 — Results release and regrading.** Before the release time, zero requests return a score. Within 5 seconds after it, scores are visible. While 60,000 students check results in the first minute, result requests have p99 ≤ 500 ms. After an answer-key correction or annulment in an exam of 60,000 attempts, all affected scores are updated within 5 minutes.
+**NFR6 — Results release and regrading.** Before the release time, zero requests return a score. Within 5 seconds after it, scores are visible. While every student of the tier's largest exam checks results in the first minute, result requests have p99 ≤ 500 ms. After an answer-key correction or annulment in the tier's largest exam, all affected scores are updated within 5 minutes.
 
 **NFR7 — Integrity and access.** Before a student starts, no request from them returns any question content, answer key or option text of that exam. Before the release time, no request from a student returns an answer key. A student can only read their own attempt, and only the questions assigned to it. With shuffling on, 1,000 attempts of a 30-question exam have at least 990 distinct question orders.
 
@@ -83,20 +100,20 @@ An exam can be edited until its start window opens. After that, its content is l
 - Sign-up and identity providers: student and instructor accounts can be provisioned in advance.
 - Any user interface, and rendering of formulas or media inside questions beyond storing and returning them.
 - Rubrics, peer review and grade-book export.
-- Generating the load and the data at the Scale numbers is part of the work.
+- Generating the load and the data at the chosen tier's numbers is part of the work.
 
 ## Acceptance scenarios
 
 **S1 — The 09:00 rush.**
-Setup: An exam with 60,000 enrolled students, start window 09:00–09:15, 50 questions drawn from pools, shuffling on.
+Setup: An exam the size of the tier's largest exam (60,000 enrolled students at Tier 3), start window 09:00–09:15, 50 questions drawn from pools, shuffling on.
 Action:
 1. At 08:59:58, one student tries to start.
-2. From 09:00:00, 30,000 students start within 2 seconds and the remaining 30,000 by 09:00:10.
+2. From 09:00:00, the tier's first wave starts within 2 seconds and the rest of the students by 09:00:10.
 3. Every student reopens their attempt once.
 
 Outcome:
 - The early request is rejected and contains no question content.
-- All 60,000 starts succeed. Time to first question has p99 ≤ 1 s.
+- All starts succeed. Time to first question has p99 ≤ 1 s.
 - Each reopened attempt shows the same questions in the same order as at start.
 - At least 990 of any 1,000 attempts have distinct question orders.
 
@@ -115,21 +132,21 @@ Outcome:
 - P's event log shows the time extension.
 
 **S3 — The final-seconds avalanche.**
-Setup: 60,000 attempts in progress, all with a deadline of 11:00:00.
+Setup: The tier's largest exam in progress, every attempt with a deadline of 11:00:00.
 Action:
-1. 40,000 students submit between 10:59:30 and 10:59:59.
-2. 20,000 never submit.
+1. The tier's last-30-second submissions arrive between 10:59:30 and 10:59:59.
+2. The rest of the students never submit.
 3. After the deadline, 1,000 of them try to save again.
 
 Outcome:
 - Every submission that arrived by 10:59:59 is accepted and has a confirmation.
-- By 11:00:05, all 20,000 are auto-submitted.
+- By 11:00:05, every attempt that wasn't submitted is auto-submitted.
 - Every save that arrives at or after 11:00:01 is rejected.
 - No submitted attempt changes after its submission.
 
 **S4 — Power cut mid-exam.**
-Setup: 150,000 students in progress, saving at 5,000 saves/s.
-Action: At minute 40, cut the power to the whole system for 3 minutes, then restart it and let students resume.
+Setup: The tier's students in progress, saving at the tier's save load.
+Action: At the tier's power-cut time, cut the power to the whole system the way the tier specifies, keep it down for 3 minutes, then restart it and let students resume.
 Outcome:
 - Every save acknowledged before the cut is present when students reopen their attempts.
 - Every attempt that was in progress gets a new deadline. The extension is between the measured outage length and that length plus 1 minute. The outage counts from the last acknowledged save to the first save accepted after the restart.
@@ -143,10 +160,10 @@ Outcome:
 - The event log shows the takeover between the laptop's last save and the phone's first save.
 
 **S6 — Release and an annulled question.**
-Setup: The S1 exam was submitted by all 60,000 students, essays graded, results release at 18:00:00.
+Setup: The S1 exam was submitted by all its students, essays graded, results release at 18:00:00.
 Action:
 1. Students request their scores at 17:59:58.
-2. All 60,000 request them between 18:00:05 and 18:01:00.
+2. All of them request them between 18:00:05 and 18:01:00.
 3. At 18:05, the instructor annuls question 7 of pool A.
 
 Outcome:
